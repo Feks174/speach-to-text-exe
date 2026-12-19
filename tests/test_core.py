@@ -15,6 +15,7 @@ from speech_to_text.core import (
     format_segment,
     format_timestamp,
     read_chunk,
+    resolve_model_path,
     select_speaker,
     transcribe_file,
 )
@@ -24,6 +25,17 @@ class CoreTests(unittest.TestCase):
     def test_defaults(self):
         self.assertEqual(DEFAULT_MODEL_SIZE, "medium")
         self.assertTrue(DEFAULT_DIARIZE)
+
+    def test_resolve_bundled_model_path(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            model_dir = Path(temp_dir) / "models" / "medium"
+            model_dir.mkdir(parents=True)
+            (model_dir / "model.bin").write_bytes(b"model")
+            with (
+                patch("speech_to_text.core.sys.frozen", True, create=True),
+                patch("speech_to_text.core.sys._MEIPASS", temp_dir, create=True),
+            ):
+                self.assertEqual(resolve_model_path("medium"), str(model_dir))
 
     def test_format_timestamp(self):
         self.assertEqual(format_timestamp(0), "00:00:00")

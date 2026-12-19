@@ -15,13 +15,17 @@ if errorlevel 1 exit /b 1
 if "%1"=="standard" (
     %PYTHON% -m pip install -r requirements.txt pyinstaller
     if errorlevel 1 exit /b 1
-    %PYTHON% -m PyInstaller --noconfirm --onefile --windowed --name SpeechToText --collect-all faster_whisper --collect-all ctranslate2 --collect-all av --collect-binaries imageio_ffmpeg app.py
+    %PYTHON% prepare_models.py
+    if errorlevel 1 exit /b 1
+    %PYTHON% -m PyInstaller --noconfirm --onefile --windowed --name SpeechToText --collect-all faster_whisper --collect-all ctranslate2 --collect-all av --collect-binaries imageio_ffmpeg --add-data "models;models" app.py
 ) else (
     %PYTHON% -m pip install -r requirements-diarization.txt pyinstaller
     if errorlevel 1 exit /b 1
+    %PYTHON% prepare_models.py
+    if errorlevel 1 exit /b 1
     %PYTHON% -m pip uninstall -y typing
     if errorlevel 1 exit /b 1
-    %PYTHON% -m PyInstaller --noconfirm --onefile --windowed --name SpeechToText --collect-all faster_whisper --collect-all ctranslate2 --collect-all av --collect-all resemblyzer --collect-all torch --collect-all librosa --collect-all numba --collect-all scipy --collect-all webrtcvad --collect-binaries imageio_ffmpeg app.py
+    %PYTHON% -m PyInstaller --noconfirm --onefile --windowed --name SpeechToText --collect-all faster_whisper --collect-all ctranslate2 --collect-all av --collect-all resemblyzer --collect-all torch --collect-all librosa --collect-all numba --collect-all scipy --collect-all webrtcvad --collect-binaries imageio_ffmpeg --add-data "models;models" app.py
 )
 if errorlevel 1 exit /b 1
 

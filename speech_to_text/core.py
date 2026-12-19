@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import wave
 from dataclasses import dataclass
@@ -136,7 +137,19 @@ def read_chunk(path: Path, start: float, end: float):
     return np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
 
 
+def resolve_model_path(model_size: str) -> str:
+    if getattr(sys, "frozen", False):
+        base = Path(sys._MEIPASS)
+    else:
+        base = Path(__file__).resolve().parent.parent
+    candidate = base / "models" / model_size
+    if (candidate / "model.bin").is_file():
+        return str(candidate)
+    return model_size
+
+
 def load_model(model_size: str):
+    os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
     try:
         from faster_whisper import WhisperModel
     except ImportError as exc:
@@ -145,7 +158,7 @@ def load_model(model_size: str):
         ) from exc
 
     try:
-        return WhisperModel(model_size, device="cpu", compute_type="int8")
+        return WhisperModel(resolve_model_path(model_size), device="cpu", compute_type="int8")
     except Exception as exc:
         raise TranscriptionError(
             f"Не удалось загрузить модель {model_size}: {exc}"

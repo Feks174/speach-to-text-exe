@@ -84,7 +84,7 @@ class SpeechToTextApp:
         )
         ttk.Label(
             container,
-            text="Модель medium загружается при первом запуске. Офлайн-роли не требуют регистрации.",
+            text="В EXE модель medium встроена. Для исходников выполните prepare_models.py.",
             foreground="#666666",
             wraplength=640,
         ).grid(row=7, column=0, columnspan=3, sticky="w", pady=(16, 0))
