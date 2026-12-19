@@ -19,6 +19,8 @@ if "%1"=="standard" (
 ) else (
     %PYTHON% -m pip install -r requirements-diarization.txt pyinstaller
     if errorlevel 1 exit /b 1
+    %PYTHON% -m pip uninstall -y typing
+    if errorlevel 1 exit /b 1
     %PYTHON% -m PyInstaller --noconfirm --onefile --windowed --name SpeechToText --collect-all faster_whisper --collect-all ctranslate2 --collect-all av --collect-all resemblyzer --collect-all torch --collect-all librosa --collect-all numba --collect-all scipy --collect-all webrtcvad --collect-binaries imageio_ffmpeg app.py
 )
 if errorlevel 1 exit /b 1
