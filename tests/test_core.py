@@ -7,6 +7,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from speech_to_text.core import (
+    DEFAULT_DIARIZE,
+    DEFAULT_MODEL_SIZE,
     Segment,
     TranscriptionCancelled,
     chunk_ranges,
@@ -19,6 +21,10 @@ from speech_to_text.core import (
 
 
 class CoreTests(unittest.TestCase):
+    def test_defaults(self):
+        self.assertEqual(DEFAULT_MODEL_SIZE, "medium")
+        self.assertTrue(DEFAULT_DIARIZE)
+
     def test_format_timestamp(self):
         self.assertEqual(format_timestamp(0), "00:00:00")
         self.assertEqual(format_timestamp(65.9), "00:01:05")
@@ -90,7 +96,7 @@ class CoreTests(unittest.TestCase):
                     return_value=[(0.0, 0.5, "Привет")],
                 ),
             ):
-                result = transcribe_file(str(source), str(destination))
+                result = transcribe_file(str(source), str(destination), diarize=False)
 
             self.assertEqual(result.segments, 1)
             self.assertEqual(destination.read_text(encoding="utf-8"), "[00:00:00] Привет\n")
@@ -120,10 +126,19 @@ class CoreTests(unittest.TestCase):
                     "speech_to_text.core.transcribe_chunk",
                     return_value=[(0.0, 0.5, "Привет")],
                 ),
-                patch("speech_to_text.diarization.SpeakerDiarizer", return_value=FakeDiarizer()),
+                patch(
+                    "speech_to_text.diarization.SpeakerDiarizer",
+                    return_value=FakeDiarizer(),
+                ) as diarizer,
             ):
-                result = transcribe_file(str(source), str(destination), diarize=True)
+                result = transcribe_file(
+                    str(source),
+                    str(destination),
+                    diarize=True,
+                    hf_token="test-token",
+                )
 
+            diarizer.assert_called_once_with(token="test-token")
             self.assertEqual(result.segments, 1)
             self.assertEqual(
                 destination.read_text(encoding="utf-8"),

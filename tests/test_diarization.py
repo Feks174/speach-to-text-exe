@@ -36,6 +36,7 @@ class DiarizationTests(unittest.TestCase):
     def test_token_is_hidden_from_errors(self):
         with patch.dict(os.environ, {"HF_TOKEN": "secret-token"}):
             self.assertEqual(safe_error(Exception("secret-token")), "***")
+        self.assertEqual(safe_error(Exception("secret-token"), "secret-token"), "***")
 
 
 if __name__ == "__main__":

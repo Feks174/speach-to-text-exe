@@ -34,6 +34,8 @@ class TranscriptionCancelled(RuntimeError):
 
 
 ProgressCallback = Callable[[str, float], None]
+DEFAULT_MODEL_SIZE = "medium"
+DEFAULT_DIARIZE = True
 
 
 def format_timestamp(seconds: float) -> str:
@@ -192,8 +194,9 @@ def notify(callback: ProgressCallback | None, message: str, percent: float) -> N
 def transcribe_file(
     input_path: str,
     output_path: str,
-    model_size: str = "small",
-    diarize: bool = False,
+    model_size: str = DEFAULT_MODEL_SIZE,
+    diarize: bool = DEFAULT_DIARIZE,
+    hf_token: str | None = None,
     progress_callback: ProgressCallback | None = None,
     cancel_event=None,
     chunk_seconds: float = 600.0,
@@ -232,7 +235,7 @@ def transcribe_file(
                 notify(progress_callback, "Определение спикеров...", 5)
                 from .diarization import SpeakerDiarizer
 
-                turns = SpeakerDiarizer().diarize(wav_path)
+                turns = SpeakerDiarizer(token=hf_token).diarize(wav_path)
                 check_cancelled(cancel_event)
 
             notify(progress_callback, f"Загрузка модели {model_size}...", 10)

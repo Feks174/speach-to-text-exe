@@ -2,12 +2,6 @@ name: Build Windows EXE
 
 on:
   workflow_dispatch:
-    inputs:
-      diarization:
-        description: Build with speaker diarization
-        required: false
-        default: false
-        type: boolean
   pull_request:
   push:
     branches:
@@ -26,12 +20,7 @@ jobs:
           python-version: "3.11"
       - name: Build EXE
         shell: cmd
-        run: |
-          if "${{ inputs.diarization }}"=="true" (
-            build_windows.bat diarization
-          ) else (
-            build_windows.bat
-          )
+        run: build_windows.bat
       - name: Upload EXE
         uses: actions/upload-artifact@v4
         with:
