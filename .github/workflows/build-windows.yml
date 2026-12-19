@@ -21,6 +21,9 @@ jobs:
       - name: Build EXE
         shell: cmd
         run: build_windows.bat
+      - name: Smoke test EXE
+        shell: cmd
+        run: dist\SpeechToText.exe --smoke-test
       - name: Upload EXE
         uses: actions/upload-artifact@v4
         with:
