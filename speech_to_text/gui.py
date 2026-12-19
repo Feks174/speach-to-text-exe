@@ -21,7 +21,6 @@ class SpeechToTextApp:
         self.output_path = tk.StringVar()
         self.model_size = tk.StringVar(value=DEFAULT_MODEL_SIZE)
         self.diarize = tk.BooleanVar(value=DEFAULT_DIARIZE)
-        self.hf_token = tk.StringVar()
         self.status = tk.StringVar(value="Выберите MP3- или MP4-файл")
         self.cancel_event = None
         self.running = False
@@ -29,8 +28,8 @@ class SpeechToTextApp:
 
     def build_interface(self) -> None:
         self.root.title("Speech to Text")
-        self.root.geometry("680x450")
-        self.root.minsize(580, 410)
+        self.root.geometry("680x400")
+        self.root.minsize(580, 360)
 
         container = ttk.Frame(self.root, padding=12)
         container.pack(fill="both", expand=True)
@@ -63,19 +62,12 @@ class SpeechToTextApp:
 
         ttk.Checkbutton(
             container,
-            text="Разделять спикеров по умолчанию",
+            text="Разделять спикеров по умолчанию (офлайн)",
             variable=self.diarize,
         ).grid(row=3, column=0, columnspan=3, sticky="w", pady=6)
 
-        ttk.Label(container, text="HF_TOKEN (для ролей):").grid(
-            row=4, column=0, sticky="w", padx=(0, 8), pady=6
-        )
-        ttk.Entry(container, textvariable=self.hf_token, show="*").grid(
-            row=4, column=1, columnspan=2, sticky="ew", pady=6
-        )
-
         buttons = ttk.Frame(container)
-        buttons.grid(row=5, column=0, columnspan=3, sticky="ew", pady=(10, 6))
+        buttons.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(10, 6))
         self.start_button = ttk.Button(
             buttons, text="Транскрибировать", command=self.start
         )
@@ -86,16 +78,16 @@ class SpeechToTextApp:
         self.cancel_button.pack(side="left", padx=(8, 0))
 
         self.progress = ttk.Progressbar(container, mode="determinate", maximum=100)
-        self.progress.grid(row=6, column=0, columnspan=3, sticky="ew", pady=6)
+        self.progress.grid(row=5, column=0, columnspan=3, sticky="ew", pady=6)
         ttk.Label(container, textvariable=self.status, wraplength=640).grid(
-            row=7, column=0, columnspan=3, sticky="w", pady=6
+            row=6, column=0, columnspan=3, sticky="w", pady=6
         )
         ttk.Label(
             container,
-            text="Модель medium загружается при первом запуске. Для ролей нужен HF_TOKEN.",
+            text="Модель medium загружается при первом запуске. Офлайн-роли не требуют регистрации.",
             foreground="#666666",
             wraplength=640,
-        ).grid(row=8, column=0, columnspan=3, sticky="w", pady=(16, 0))
+        ).grid(row=7, column=0, columnspan=3, sticky="w", pady=(16, 0))
 
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
@@ -150,7 +142,6 @@ class SpeechToTextApp:
                 destination,
                 self.model_size.get(),
                 self.diarize.get(),
-                self.hf_token.get(),
             ),
             daemon=True,
         )
@@ -162,7 +153,6 @@ class SpeechToTextApp:
         destination: str,
         model: str,
         diarize: bool,
-        token: str,
     ) -> None:
         try:
             result = transcribe_file(
@@ -170,7 +160,6 @@ class SpeechToTextApp:
                 destination,
                 model_size=model,
                 diarize=diarize,
-                hf_token=token,
                 progress_callback=self.progress_update,
                 cancel_event=self.cancel_event,
             )

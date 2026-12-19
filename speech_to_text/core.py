@@ -196,7 +196,6 @@ def transcribe_file(
     output_path: str,
     model_size: str = DEFAULT_MODEL_SIZE,
     diarize: bool = DEFAULT_DIARIZE,
-    hf_token: str | None = None,
     progress_callback: ProgressCallback | None = None,
     cancel_event=None,
     chunk_seconds: float = 600.0,
@@ -233,9 +232,9 @@ def transcribe_file(
 
             if diarize:
                 notify(progress_callback, "Определение спикеров...", 5)
-                from .diarization import SpeakerDiarizer
+                from .diarization import OfflineDiarizer
 
-                turns = SpeakerDiarizer(token=hf_token).diarize(wav_path)
+                turns = OfflineDiarizer().diarize(wav_path)
                 check_cancelled(cancel_event)
 
             notify(progress_callback, f"Загрузка модели {model_size}...", 10)

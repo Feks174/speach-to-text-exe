@@ -127,7 +127,7 @@ class CoreTests(unittest.TestCase):
                     return_value=[(0.0, 0.5, "Привет")],
                 ),
                 patch(
-                    "speech_to_text.diarization.SpeakerDiarizer",
+                    "speech_to_text.diarization.OfflineDiarizer",
                     return_value=FakeDiarizer(),
                 ) as diarizer,
             ):
@@ -135,10 +135,9 @@ class CoreTests(unittest.TestCase):
                     str(source),
                     str(destination),
                     diarize=True,
-                    hf_token="test-token",
                 )
 
-            diarizer.assert_called_once_with(token="test-token")
+            diarizer.assert_called_once_with()
             self.assertEqual(result.segments, 1)
             self.assertEqual(
                 destination.read_text(encoding="utf-8"),

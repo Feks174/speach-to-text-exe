@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "speech-to-text-exe"
-version = "0.3.0"
+version = "0.4.0"
 description = "Простое приложение для транскрибации MP3 и MP4 в TXT"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -16,7 +16,9 @@ dependencies = [
 
 [project.optional-dependencies]
 diarization = [
-    "pyannote.audio>=3.3,<4",
+    "resemblyzer>=0.1.4,<1",
+    "torch>=2.0,<2.6",
+    "setuptools<81",
 ]
 
 [tool.setuptools.packages.find]

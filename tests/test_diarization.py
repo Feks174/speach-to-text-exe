@@ -1,42 +1,35 @@
-import os
+import importlib.util
 import unittest
-from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import patch
 
-from speech_to_text.diarization import SpeakerDiarizer, safe_error
-
-
-class FakeDiarization:
-    def itertracks(self, yield_label=True):
-        return iter(
-            [
-                (SimpleNamespace(start=0, end=2), None, "first"),
-                (SimpleNamespace(start=2, end=4), None, "second"),
-                (SimpleNamespace(start=4, end=6), None, "first"),
-            ]
-        )
-
-
-class FakePipeline:
-    def __call__(self, _):
-        return FakeDiarization()
+from speech_to_text.diarization import SpeakerTurn, cluster_embeddings, merge_turns
 
 
 class DiarizationTests(unittest.TestCase):
-    def test_speaker_labels_are_consistent(self):
-        diarizer = SpeakerDiarizer.__new__(SpeakerDiarizer)
-        diarizer.pipeline = FakePipeline()
-        turns = diarizer.diarize(Path("audio.wav"))
+    def test_merge_turns_groups_consecutive_speakers(self):
+        windows = [(0.0, 3.0), (1.5, 4.5), (4.5, 7.5)]
+        turns = merge_turns(windows, [1, 1, 2])
         self.assertEqual(
-            [turn.speaker for turn in turns],
-            ["Спикер 1", "Спикер 2", "Спикер 1"],
+            turns,
+            [
+                SpeakerTurn(0.0, 4.5, "Спикер 1"),
+                SpeakerTurn(4.5, 7.5, "Спикер 2"),
+            ],
         )
 
-    def test_token_is_hidden_from_errors(self):
-        with patch.dict(os.environ, {"HF_TOKEN": "secret-token"}):
-            self.assertEqual(safe_error(Exception("secret-token")), "***")
-        self.assertEqual(safe_error(Exception("secret-token"), "secret-token"), "***")
+    @unittest.skipIf(importlib.util.find_spec("scipy") is None, "scipy is not installed")
+    def test_cluster_embeddings_separates_different_voices(self):
+        import numpy as np
+
+        embeddings = np.array(
+            [
+                [1.0, 0.0],
+                [0.9, 0.1],
+                [0.0, 1.0],
+            ]
+        )
+        labels = cluster_embeddings(embeddings)
+        self.assertEqual(labels[0], labels[1])
+        self.assertNotEqual(labels[0], labels[2])
 
 
 if __name__ == "__main__":
