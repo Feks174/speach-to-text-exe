@@ -10,7 +10,9 @@ from .core import (
     DEFAULT_MODEL_SIZE,
     TranscriptionCancelled,
     TranscriptionResult,
+    is_youtube_url,
     transcribe_file,
+    transcribe_url,
 )
 
 
@@ -19,17 +21,18 @@ class SpeechToTextApp:
         self.root = root
         self.input_path = tk.StringVar()
         self.output_path = tk.StringVar()
+        self.youtube_url = tk.StringVar()
         self.model_size = tk.StringVar(value=DEFAULT_MODEL_SIZE)
         self.diarize = tk.BooleanVar(value=DEFAULT_DIARIZE)
-        self.status = tk.StringVar(value="Выберите MP3- или MP4-файл")
+        self.status = tk.StringVar(value="Выберите MP3- или MP4-файл или YouTube-ссылку")
         self.cancel_event = None
         self.running = False
         self.build_interface()
 
     def build_interface(self) -> None:
         self.root.title("Speech to Text")
-        self.root.geometry("680x400")
-        self.root.minsize(580, 360)
+        self.root.geometry("680x450")
+        self.root.minsize(580, 410)
 
         container = ttk.Frame(self.root, padding=12)
         container.pack(fill="both", expand=True)
@@ -55,21 +58,32 @@ class SpeechToTextApp:
             row=1, column=2, padx=(8, 0), pady=6
         )
 
+        ttk.Label(container, text="YouTube ссылка:").grid(
+            row=2, column=0, sticky="w", padx=(0, 8), pady=6
+        )
+        ttk.Entry(container, textvariable=self.youtube_url).grid(
+            row=2, column=1, sticky="ew", pady=6
+        )
+        self.youtube_button = ttk.Button(
+            container, text="По ссылке", command=self.start_youtube
+        )
+        self.youtube_button.grid(row=2, column=2, padx=(8, 0), pady=6)
+
         ttk.Label(
             container,
-            text=f"Модель: {DEFAULT_MODEL_SIZE} (загружается автоматически)",
-        ).grid(row=2, column=0, columnspan=3, sticky="w", pady=6)
+            text=f"Модель: {DEFAULT_MODEL_SIZE} (встроена в EXE)",
+        ).grid(row=3, column=0, columnspan=3, sticky="w", pady=6)
 
         ttk.Checkbutton(
             container,
             text="Разделять спикеров по умолчанию (офлайн)",
             variable=self.diarize,
-        ).grid(row=3, column=0, columnspan=3, sticky="w", pady=6)
+        ).grid(row=4, column=0, columnspan=3, sticky="w", pady=6)
 
         buttons = ttk.Frame(container)
-        buttons.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(10, 6))
+        buttons.grid(row=5, column=0, columnspan=3, sticky="ew", pady=(10, 6))
         self.start_button = ttk.Button(
-            buttons, text="Транскрибировать", command=self.start
+            buttons, text="Транскрибировать файл", command=self.start
         )
         self.start_button.pack(side="left")
         self.cancel_button = ttk.Button(
@@ -78,16 +92,16 @@ class SpeechToTextApp:
         self.cancel_button.pack(side="left", padx=(8, 0))
 
         self.progress = ttk.Progressbar(container, mode="determinate", maximum=100)
-        self.progress.grid(row=5, column=0, columnspan=3, sticky="ew", pady=6)
+        self.progress.grid(row=6, column=0, columnspan=3, sticky="ew", pady=6)
         ttk.Label(container, textvariable=self.status, wraplength=640).grid(
-            row=6, column=0, columnspan=3, sticky="w", pady=6
+            row=7, column=0, columnspan=3, sticky="w", pady=6
         )
         ttk.Label(
             container,
-            text="В EXE модель medium встроена. Для исходников выполните prepare_models.py.",
+            text="Для YouTube нужен интернет только на скачивание. Модели транскрипции встроены.",
             foreground="#666666",
             wraplength=640,
-        ).grid(row=7, column=0, columnspan=3, sticky="w", pady=(16, 0))
+        ).grid(row=8, column=0, columnspan=3, sticky="w", pady=(16, 0))
 
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
@@ -130,7 +144,26 @@ class SpeechToTextApp:
         if Path(destination).suffix.lower() != ".txt":
             destination = str(Path(destination).with_suffix(".txt"))
             self.output_path.set(destination)
+        self.begin_task(source, destination, False)
 
+    def start_youtube(self) -> None:
+        url = self.youtube_url.get().strip()
+        destination = self.output_path.get().strip()
+        if not is_youtube_url(url):
+            messagebox.showwarning(
+                "Некорректная ссылка",
+                "Вставьте публичную ссылку на видео YouTube.",
+            )
+            return
+        if not destination:
+            destination = str(Path.home() / "youtube_transcript.txt")
+            self.output_path.set(destination)
+        if Path(destination).suffix.lower() != ".txt":
+            destination = str(Path(destination).with_suffix(".txt"))
+            self.output_path.set(destination)
+        self.begin_task(url, destination, True)
+
+    def begin_task(self, source: str, destination: str, youtube: bool) -> None:
         self.cancel_event = threading.Event()
         self.set_running(True)
         self.progress["value"] = 0
@@ -142,6 +175,7 @@ class SpeechToTextApp:
                 destination,
                 self.model_size.get(),
                 self.diarize.get(),
+                youtube,
             ),
             daemon=True,
         )
@@ -153,9 +187,11 @@ class SpeechToTextApp:
         destination: str,
         model: str,
         diarize: bool,
+        youtube: bool,
     ) -> None:
         try:
-            result = transcribe_file(
+            task = transcribe_url if youtube else transcribe_file
+            result = task(
                 source,
                 destination,
                 model_size=model,
@@ -187,9 +223,11 @@ class SpeechToTextApp:
         self.running = running
         if running:
             self.start_button.state(["disabled"])
+            self.youtube_button.state(["disabled"])
             self.cancel_button.state(["!disabled"])
         else:
             self.start_button.state(["!disabled"])
+            self.youtube_button.state(["!disabled"])
             self.cancel_button.state(["disabled"])
 
     def finished_successfully(self, result: TranscriptionResult) -> None:
@@ -214,7 +252,7 @@ class SpeechToTextApp:
     def cancel(self) -> None:
         if self.cancel_event is not None:
             self.cancel_event.set()
-            self.status.set("Отмена после текущей части...")
+            self.status.set("Отмена после текущей операции...")
 
     def on_close(self) -> None:
         if self.running and self.cancel_event is not None:

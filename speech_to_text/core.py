@@ -9,6 +9,7 @@ import wave
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
+from urllib.parse import urlparse
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,7 @@ class TranscriptionCancelled(RuntimeError):
 ProgressCallback = Callable[[str, float], None]
 DEFAULT_MODEL_SIZE = "medium"
 DEFAULT_DIARIZE = True
+AUDIO_EXTENSIONS = {".mp3", ".mp4", ".m4a", ".webm", ".opus", ".ogg", ".wav", ".flac"}
 
 
 def format_timestamp(seconds: float) -> str:
@@ -219,8 +221,8 @@ def transcribe_file(
 
     if not source.is_file():
         raise TranscriptionError(f"Файл не найден: {source}")
-    if source.suffix.lower() not in {".mp3", ".mp4"}:
-        raise TranscriptionError("Выберите MP3- или MP4-файл")
+    if source.suffix.lower() not in AUDIO_EXTENSIONS:
+        raise TranscriptionError("Неподдерживаемый аудио- или видеофайл")
     if destination.suffix.lower() != ".txt":
         raise TranscriptionError("Выходной файл должен иметь расширение .txt")
 
@@ -304,3 +306,113 @@ def transcribe_file(
         segments=segment_count,
         duration=duration,
     )
+
+
+def is_youtube_url(url: str) -> bool:
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").lower()
+    return parsed.scheme in {"http", "https"} and (
+        host == "youtu.be"
+        or host == "youtube.com"
+        or host.endswith(".youtube.com")
+    )
+
+
+def download_youtube_audio(
+    url: str,
+    destination_dir: Path,
+    progress_callback: ProgressCallback | None = None,
+    cancel_event=None,
+) -> Path:
+    if not is_youtube_url(url):
+        raise TranscriptionError("Укажите корректную публичную YouTube-ссылку")
+    try:
+        from yt_dlp import YoutubeDL
+    except ImportError as exc:
+        raise TranscriptionError("Для YouTube установите yt-dlp") from exc
+
+    destination_dir = Path(destination_dir)
+    output_template = str(destination_dir / "audio.%(ext)s")
+
+    def progress_hook(status) -> None:
+        check_cancelled(cancel_event)
+        if status.get("status") == "downloading":
+            total = status.get("total_bytes") or status.get("total_bytes_estimate")
+            downloaded = status.get("downloaded_bytes", 0)
+            if total:
+                notify(
+                    progress_callback,
+                    "Скачивание видео с YouTube...",
+                    20 * downloaded / total,
+                )
+        elif status.get("status") == "finished":
+            notify(progress_callback, "Видео скачано. Подготовка audio...", 20)
+
+    options = {
+        "format": "bestaudio/best",
+        "outtmpl": output_template,
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "retries": 3,
+        "socket_timeout": 30,
+        "progress_hooks": [progress_hook],
+    }
+    try:
+        with YoutubeDL(options) as downloader:
+            downloader.download([url])
+    except TranscriptionCancelled:
+        raise
+    except Exception as exc:
+        raise TranscriptionError(f"Не удалось скачать видео: {exc}") from exc
+
+    files = [
+        path
+        for path in destination_dir.iterdir()
+        if path.is_file() and path.suffix.lower() not in {".part", ".ytdl", ".json"}
+    ]
+    if not files:
+        raise TranscriptionError("YouTube не вернул аудиофайл для транскрипции")
+    return max(files, key=lambda path: path.stat().st_size)
+
+
+def transcribe_url(
+    url: str,
+    output_path: str,
+    model_size: str = DEFAULT_MODEL_SIZE,
+    diarize: bool = DEFAULT_DIARIZE,
+    progress_callback: ProgressCallback | None = None,
+    cancel_event=None,
+    chunk_seconds: float = 600.0,
+    overlap_seconds: float = 30.0,
+) -> TranscriptionResult:
+    if not is_youtube_url(url):
+        raise TranscriptionError("Укажите корректную публичную YouTube-ссылку")
+    destination = Path(output_path)
+    if destination.suffix.lower() != ".txt":
+        raise TranscriptionError("Выходной файл должен иметь расширение .txt")
+
+    with tempfile.TemporaryDirectory(prefix="speech_youtube_") as temp_dir:
+        audio_path = download_youtube_audio(
+            url,
+            Path(temp_dir),
+            progress_callback=progress_callback,
+            cancel_event=cancel_event,
+        )
+
+        def transcription_progress(message: str, percent: float) -> None:
+            notify(progress_callback, message, 20 + percent * 0.8)
+
+        return transcribe_file(
+            str(audio_path),
+            str(destination),
+            model_size=model_size,
+            diarize=diarize,
+            progress_callback=transcription_progress,
+            cancel_event=cancel_event,
+            chunk_seconds=chunk_seconds,
+            overlap_seconds=overlap_seconds,
+        )

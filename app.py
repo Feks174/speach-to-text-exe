@@ -27,6 +27,7 @@ def report_error(error: Exception, show_dialog: bool) -> None:
 
 def smoke_test() -> None:
     import tkinter as tk
+    import yt_dlp
 
     from speech_to_text.core import resolve_model_path
     from speech_to_text.diarization import OfflineDiarizer
@@ -37,6 +38,8 @@ def smoke_test() -> None:
     model_path = Path(resolve_model_path("medium"))
     if not (model_path / "model.bin").is_file():
         raise RuntimeError(f"Model not found: {model_path}")
+    if not hasattr(yt_dlp, "YoutubeDL"):
+        raise RuntimeError("yt_dlp is not available")
     OfflineDiarizer()
     print("SMOKE_TEST_OK")
 
