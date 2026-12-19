@@ -12,7 +12,7 @@ def main() -> None:
     target = Path("models") / "medium"
     required = ("config.json", "model.bin", "tokenizer.json", "vocabulary.txt")
     if all((target / name).is_file() for name in required):
-        print(f"Модель уже подготовлена: {target}")
+        print(f"Model already prepared: {target}")
         return
     path = Path(download_model("medium", output_dir=str(target)))
     missing = [name for name in required if not (path / name).is_file()]
@@ -21,7 +21,7 @@ def main() -> None:
     cache = path / ".cache"
     if cache.exists():
         shutil.rmtree(cache)
-    print(f"Модель подготовлена: {path}")
+    print(f"Model prepared: {path}")
 
 
 if __name__ == "__main__":
