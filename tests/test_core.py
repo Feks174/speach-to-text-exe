@@ -1,0 +1,150 @@
+import importlib.util
+import tempfile
+import unittest
+import wave
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from speech_to_text.core import (
+    Segment,
+    TranscriptionCancelled,
+    chunk_ranges,
+    format_segment,
+    format_timestamp,
+    read_chunk,
+    select_speaker,
+    transcribe_file,
+)
+
+
+class CoreTests(unittest.TestCase):
+    def test_format_timestamp(self):
+        self.assertEqual(format_timestamp(0), "00:00:00")
+        self.assertEqual(format_timestamp(65.9), "00:01:05")
+        self.assertEqual(format_timestamp(3661), "01:01:01")
+
+    def test_format_segment(self):
+        segment = Segment(65.9, 70, " Привет,\nкак дела? ", "Спикер 1")
+        self.assertEqual(
+            format_segment(segment),
+            "[00:01:05] Спикер 1: Привет, как дела?\n",
+        )
+
+    def test_chunk_ranges_single_chunk(self):
+        self.assertEqual(chunk_ranges(100), [(0.0, 100.0, 0.0, 100.0)])
+
+    def test_chunk_ranges_cover_long_audio(self):
+        ranges = chunk_ranges(1200, chunk_seconds=600, overlap_seconds=30)
+        self.assertEqual(ranges[0][0], 0)
+        self.assertEqual(ranges[-1][1], 1200)
+        for previous, current in zip(ranges, ranges[1:]):
+            self.assertLess(current[0], previous[1])
+            self.assertAlmostEqual(previous[3], current[2])
+
+    def test_chunk_ranges_reject_invalid_values(self):
+        with self.assertRaises(ValueError):
+            chunk_ranges(0)
+        with self.assertRaises(ValueError):
+            chunk_ranges(100, chunk_seconds=10, overlap_seconds=10)
+
+    def test_select_speaker_uses_largest_overlap(self):
+        turns = [
+            SimpleNamespace(start=0, end=10, speaker="Спикер 1"),
+            SimpleNamespace(start=10, end=20, speaker="Спикер 2"),
+        ]
+        self.assertEqual(select_speaker(turns, 12, 18), "Спикер 2")
+        self.assertIsNone(select_speaker(turns, 30, 40))
+
+    @unittest.skipIf(importlib.util.find_spec("numpy") is None, "numpy is not installed")
+    def test_read_chunk(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "audio.wav"
+            with wave.open(str(path), "wb") as target:
+                target.setnchannels(1)
+                target.setsampwidth(2)
+                target.setframerate(16000)
+                target.writeframes(b"\x00\x00" * 16000)
+            audio = read_chunk(path, 0, 1)
+            self.assertEqual(len(audio), 16000)
+
+    def test_transcribe_file_writes_txt(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "input.mp3"
+            destination = Path(temp_dir) / "output.txt"
+            source.write_bytes(b"test")
+
+            def create_wav(_, output_path):
+                with wave.open(str(output_path), "wb") as target:
+                    target.setnchannels(1)
+                    target.setsampwidth(2)
+                    target.setframerate(16000)
+                    target.writeframes(b"\x00\x00" * 16000)
+
+            with (
+                patch("speech_to_text.core.convert_to_wav", side_effect=create_wav),
+                patch("speech_to_text.core.load_model", return_value=object()),
+                patch("speech_to_text.core.read_chunk", return_value=object()),
+                patch(
+                    "speech_to_text.core.transcribe_chunk",
+                    return_value=[(0.0, 0.5, "Привет")],
+                ),
+            ):
+                result = transcribe_file(str(source), str(destination))
+
+            self.assertEqual(result.segments, 1)
+            self.assertEqual(destination.read_text(encoding="utf-8"), "[00:00:00] Привет\n")
+
+    def test_transcribe_file_writes_speaker(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "input.mp4"
+            destination = Path(temp_dir) / "output.txt"
+            source.write_bytes(b"test")
+
+            def create_wav(_, output_path):
+                with wave.open(str(output_path), "wb") as target:
+                    target.setnchannels(1)
+                    target.setsampwidth(2)
+                    target.setframerate(16000)
+                    target.writeframes(b"\x00\x00" * 16000)
+
+            class FakeDiarizer:
+                def diarize(self, _):
+                    return [SimpleNamespace(start=0, end=1, speaker="Спикер 1")]
+
+            with (
+                patch("speech_to_text.core.convert_to_wav", side_effect=create_wav),
+                patch("speech_to_text.core.load_model", return_value=object()),
+                patch("speech_to_text.core.read_chunk", return_value=object()),
+                patch(
+                    "speech_to_text.core.transcribe_chunk",
+                    return_value=[(0.0, 0.5, "Привет")],
+                ),
+                patch("speech_to_text.diarization.SpeakerDiarizer", return_value=FakeDiarizer()),
+            ):
+                result = transcribe_file(str(source), str(destination), diarize=True)
+
+            self.assertEqual(result.segments, 1)
+            self.assertEqual(
+                destination.read_text(encoding="utf-8"),
+                "[00:00:00] Спикер 1: Привет\n",
+            )
+
+    def test_cancelled_task_does_not_create_output(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "input.mp3"
+            destination = Path(temp_dir) / "output.txt"
+            source.write_bytes(b"test")
+            with patch("speech_to_text.core.convert_to_wav") as convert:
+                with self.assertRaises(TranscriptionCancelled):
+                    transcribe_file(
+                        str(source),
+                        str(destination),
+                        cancel_event=SimpleNamespace(is_set=lambda: True),
+                    )
+            convert.assert_not_called()
+            self.assertFalse(destination.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

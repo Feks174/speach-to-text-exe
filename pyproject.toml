@@ -1,5 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "speech-to-text-exe"
-version = "0.1.0"
+version = "0.2.0"
 description = "Простое приложение для транскрибации MP3 и MP4 в TXT"
+readme = "README.md"
 requires-python = ">=3.11"
+dependencies = [
+    "faster-whisper>=1.1,<2",
+    "imageio-ffmpeg>=0.5,<1",
+    "numpy>=1.26,<3",
+]
+
+[project.optional-dependencies]
+diarization = [
+    "pyannote.audio>=3.3,<4",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["speech_to_text*"]
