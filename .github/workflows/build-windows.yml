@@ -25,7 +25,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Build EXE
-        shell: batch
+        shell: cmd
         run: |
           if "${{ inputs.diarization }}"=="true" (
             build_windows.bat diarization
