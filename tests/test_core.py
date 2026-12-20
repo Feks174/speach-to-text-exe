@@ -1,4 +1,5 @@
 import importlib.util
+import importlib.util
 import tempfile
 import unittest
 import wave
@@ -17,7 +18,9 @@ from speech_to_text.core import (
     read_chunk,
     resolve_model_path,
     select_speaker,
+    transcribe_chunk,
     transcribe_file,
+    use_fast_mode,
 )
 
 
@@ -36,6 +39,22 @@ class CoreTests(unittest.TestCase):
                 patch("speech_to_text.core.sys._MEIPASS", temp_dir, create=True),
             ):
                 self.assertEqual(resolve_model_path("medium"), str(model_dir))
+
+    def test_fast_mode_threshold(self):
+        self.assertFalse(use_fast_mode(3599))
+        self.assertTrue(use_fast_mode(3600))
+
+    def test_transcribe_chunk_beam_size(self):
+        class FakeModel:
+            def transcribe(self, audio, **kwargs):
+                self.kwargs = kwargs
+                return [], None
+
+        model = FakeModel()
+        transcribe_chunk(model, object(), fast=True)
+        self.assertEqual(model.kwargs["beam_size"], 1)
+        transcribe_chunk(model, object())
+        self.assertEqual(model.kwargs["beam_size"], 5)
 
     def test_format_timestamp(self):
         self.assertEqual(format_timestamp(0), "00:00:00")

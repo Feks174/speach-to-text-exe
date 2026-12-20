@@ -38,6 +38,7 @@ class TranscriptionCancelled(RuntimeError):
 ProgressCallback = Callable[[str, float], None]
 DEFAULT_MODEL_SIZE = "medium"
 DEFAULT_DIARIZE = True
+FAST_MODE_THRESHOLD_SECONDS = 3600.0
 AUDIO_EXTENSIONS = {".mp3", ".mp4", ".m4a", ".webm", ".opus", ".ogg", ".wav", ".flac"}
 
 
@@ -150,6 +151,25 @@ def resolve_model_path(model_size: str) -> str:
     return model_size
 
 
+def model_device_and_compute() -> tuple[str, str]:
+    try:
+        import ctranslate2
+
+        if ctranslate2.get_cuda_device_count() > 0:
+            return "cuda", "float16"
+    except Exception:
+        pass
+    return "cpu", "int8"
+
+
+def cpu_thread_count() -> int:
+    return max(1, min(8, os.cpu_count() or 4))
+
+
+def use_fast_mode(duration: float) -> bool:
+    return duration >= FAST_MODE_THRESHOLD_SECONDS
+
+
 def load_model(model_size: str):
     os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
     try:
@@ -159,19 +179,36 @@ def load_model(model_size: str):
             "Не установлен faster-whisper. Установите requirements.txt."
         ) from exc
 
+    model_path = resolve_model_path(model_size)
+    device, compute_type = model_device_and_compute()
+    options = {"device": device, "compute_type": compute_type}
+    if device == "cpu":
+        options["cpu_threads"] = cpu_thread_count()
     try:
-        return WhisperModel(resolve_model_path(model_size), device="cpu", compute_type="int8")
+        return WhisperModel(model_path, **options)
     except Exception as exc:
-        raise TranscriptionError(
-            f"Не удалось загрузить модель {model_size}: {exc}"
-        ) from exc
+        if device == "cpu":
+            raise TranscriptionError(
+                f"Не удалось загрузить модель {model_size}: {exc}"
+            ) from exc
+        try:
+            return WhisperModel(
+                model_path,
+                device="cpu",
+                compute_type="int8",
+                cpu_threads=cpu_thread_count(),
+            )
+        except Exception as cpu_exc:
+            raise TranscriptionError(
+                f"Не удалось загрузить модель {model_size} на GPU или CPU: {cpu_exc}"
+            ) from cpu_exc
 
 
-def transcribe_chunk(model, audio) -> list[tuple[float, float, str]]:
+def transcribe_chunk(model, audio, fast: bool = False) -> list[tuple[float, float, str]]:
     try:
         segments, _ = model.transcribe(
             audio,
-            beam_size=5,
+            beam_size=1 if fast else 5,
             vad_filter=True,
             word_timestamps=False,
         )
@@ -242,6 +279,7 @@ def transcribe_file(
             check_cancelled(cancel_event)
 
             duration = wav_duration(wav_path)
+            fast_mode = use_fast_mode(duration)
             ranges = chunk_ranges(duration, chunk_seconds, overlap_seconds)
             turns = []
 
@@ -252,7 +290,8 @@ def transcribe_file(
                 turns = OfflineDiarizer().diarize(wav_path)
                 check_cancelled(cancel_event)
 
-            notify(progress_callback, f"Загрузка модели {model_size}...", 10)
+            mode = "ускоренный" if fast_mode else "стандартный"
+            notify(progress_callback, f"Загрузка модели {model_size} ({mode} режим)...", 10)
             model = load_model(model_size)
             check_cancelled(cancel_event)
 
@@ -261,7 +300,7 @@ def transcribe_file(
                 for index, (start, end, keep_start, keep_end) in enumerate(ranges):
                     check_cancelled(cancel_event)
                     audio = read_chunk(wav_path, start, end)
-                    recognized = transcribe_chunk(model, audio)
+                    recognized = transcribe_chunk(model, audio, fast=fast_mode)
 
                     for relative_start, relative_end, text in recognized:
                         absolute_start = start + relative_start

@@ -144,12 +144,27 @@ class OfflineDiarizer:
             raise DiarizationError(
                 "Установите офлайн-зависимости: pip install -r requirements-diarization.txt"
             ) from exc
+        device = "cpu"
         try:
-            self.encoder = VoiceEncoder(device="cpu", verbose=False)
+            import torch
+
+            if torch.cuda.is_available():
+                device = "cuda"
+        except Exception:
+            pass
+        try:
+            self.encoder = VoiceEncoder(device=device, verbose=False)
         except Exception as exc:
-            raise DiarizationError(
-                f"Не удалось загрузить локальную модель спикеров: {exc}"
-            ) from exc
+            if device == "cpu":
+                raise DiarizationError(
+                    f"Не удалось загрузить локальную модель спикеров: {exc}"
+                ) from exc
+            try:
+                self.encoder = VoiceEncoder(device="cpu", verbose=False)
+            except Exception as cpu_exc:
+                raise DiarizationError(
+                    f"Не удалось загрузить локальную модель спикеров на GPU или CPU: {cpu_exc}"
+                ) from cpu_exc
 
     def diarize(self, wav_path: Path) -> list[SpeakerTurn]:
         import numpy as np
