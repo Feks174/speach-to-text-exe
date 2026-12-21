@@ -14,8 +14,11 @@ from speech_to_text.core import (
 
 
 class FakeYoutubeDL:
+    last_options = None
+
     def __init__(self, options):
         self.options = options
+        type(self).last_options = options
 
     def __enter__(self):
         return self
@@ -44,6 +47,17 @@ class YouTubeTests(unittest.TestCase):
                 )
             self.assertEqual(result.suffix, ".webm")
             self.assertEqual(result.read_bytes(), b"audio")
+
+    def test_download_youtube_audio_enables_parallel_download(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.dict(sys.modules, {"yt_dlp": SimpleNamespace(YoutubeDL=FakeYoutubeDL)}):
+                download_youtube_audio(
+                    "https://www.youtube.com/watch?v=abc",
+                    Path(temp_dir),
+                )
+            options = FakeYoutubeDL.last_options
+            self.assertEqual(options["concurrent_fragment_downloads"], 4)
+            self.assertEqual(options["http_chunk_size"], 10 * 1024 * 1024)
 
     def test_transcribe_url_passes_audio_to_transcription(self):
         with tempfile.TemporaryDirectory() as temp_dir:

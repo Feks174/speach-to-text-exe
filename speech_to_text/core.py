@@ -398,6 +398,8 @@ def download_youtube_audio(
         "no_warnings": True,
         "retries": 3,
         "socket_timeout": 30,
+        "concurrent_fragment_downloads": 4,
+        "http_chunk_size": 10 * 1024 * 1024,
         "progress_hooks": [progress_hook],
     }
     try:
