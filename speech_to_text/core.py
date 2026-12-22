@@ -31,6 +31,10 @@ class TranscriptionError(RuntimeError):
     pass
 
 
+class CudaTranscriptionError(TranscriptionError):
+    pass
+
+
 class TranscriptionCancelled(RuntimeError):
     pass
 
@@ -170,7 +174,15 @@ def use_fast_mode(duration: float) -> bool:
     return duration >= FAST_MODE_THRESHOLD_SECONDS
 
 
-def load_model(model_size: str):
+def is_cuda_error(error: Exception) -> bool:
+    message = str(error).lower()
+    return any(
+        marker in message
+        for marker in ("cublas", "cuda", "cudnn", "cufft", "curand", "cusparse")
+    )
+
+
+def load_model(model_size: str, force_cpu: bool = False):
     os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
     try:
         from faster_whisper import WhisperModel
@@ -180,7 +192,10 @@ def load_model(model_size: str):
         ) from exc
 
     model_path = resolve_model_path(model_size)
-    device, compute_type = model_device_and_compute()
+    if force_cpu:
+        device, compute_type = "cpu", "int8"
+    else:
+        device, compute_type = model_device_and_compute()
     options = {"device": device, "compute_type": compute_type}
     if device == "cpu":
         options["cpu_threads"] = cpu_thread_count()
@@ -219,7 +234,10 @@ def transcribe_chunk(model, audio, fast: bool = False) -> list[tuple[float, floa
                 result.append((segment.start, segment.end, text))
         return result
     except Exception as exc:
-        raise TranscriptionError(f"Ошибка распознавания речи: {exc}") from exc
+        message = f"Ошибка распознавания речи: {exc}"
+        if is_cuda_error(exc):
+            raise CudaTranscriptionError(message) from exc
+        raise TranscriptionError(message) from exc
 
 
 def select_speaker(turns, start: float, end: float) -> str | None:
@@ -296,11 +314,25 @@ def transcribe_file(
             check_cancelled(cancel_event)
 
             segment_count = 0
+            cuda_fallback_attempted = False
             with open(temporary_name, "w", encoding="utf-8") as output:
                 for index, (start, end, keep_start, keep_end) in enumerate(ranges):
                     check_cancelled(cancel_event)
                     audio = read_chunk(wav_path, start, end)
-                    recognized = transcribe_chunk(model, audio, fast=fast_mode)
+                    try:
+                        recognized = transcribe_chunk(model, audio, fast=fast_mode)
+                    except CudaTranscriptionError:
+                        if cuda_fallback_attempted:
+                            raise
+                        cuda_fallback_attempted = True
+                        notify(
+                            progress_callback,
+                            "GPU недоступен. Переключаюсь на CPU...",
+                            10 + 90 * index / len(ranges),
+                        )
+                        model = load_model(model_size, force_cpu=True)
+                        check_cancelled(cancel_event)
+                        recognized = transcribe_chunk(model, audio, fast=fast_mode)
 
                     for relative_start, relative_end, text in recognized:
                         absolute_start = start + relative_start

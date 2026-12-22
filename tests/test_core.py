@@ -132,6 +132,49 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(result.segments, 1)
             self.assertEqual(destination.read_text(encoding="utf-8"), "[00:00:00] Привет\n")
 
+    def test_transcribe_file_falls_back_to_cpu_on_cuda_error(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "input.mp3"
+            destination = Path(temp_dir) / "output.txt"
+            source.write_bytes(b"test")
+
+            def create_wav(_, output_path):
+                with wave.open(str(output_path), "wb") as target:
+                    target.setnchannels(1)
+                    target.setsampwidth(2)
+                    target.setframerate(16000)
+                    target.writeframes(b"\x00\x00" * 16000)
+
+            class CudaModel:
+                def transcribe(self, audio, **kwargs):
+                    raise RuntimeError(
+                        "Library cublas64_12.dll is not found or cannot be loaded"
+                    )
+
+            class CpuModel:
+                def transcribe(self, audio, **kwargs):
+                    return [
+                        SimpleNamespace(start=0.0, end=0.5, text="Привет")
+                    ], None
+
+            with (
+                patch("speech_to_text.core.convert_to_wav", side_effect=create_wav),
+                patch(
+                    "speech_to_text.core.load_model",
+                    side_effect=[CudaModel(), CpuModel()],
+                ) as load_model,
+                patch("speech_to_text.core.read_chunk", return_value=object()),
+            ):
+                result = transcribe_file(str(source), str(destination), diarize=False)
+
+            self.assertEqual(result.segments, 1)
+            self.assertEqual(load_model.call_count, 2)
+            self.assertTrue(load_model.call_args_list[1].kwargs["force_cpu"])
+            self.assertEqual(
+                destination.read_text(encoding="utf-8"),
+                "[00:00:00] Привет\n",
+            )
+
     def test_transcribe_file_writes_speaker(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             source = Path(temp_dir) / "input.mp4"
